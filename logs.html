@@ -1,0 +1,517 @@
+<!doctype html>
+<html>
+    <head>
+        <meta http-equiv="content-type" content="text/html; charset=utf-8" />
+        <title>Logs</title>
+        
+        <style type="text/css">
+            div.header-cont {
+                width: 100%;
+                position: fixed;
+                top: 0px;
+                padding: 10px 0px 7px 0px;
+                background-color: white;
+            }
+            
+            div.header {
+                width: 33%;
+                float: left;
+            }
+            
+            div.left {
+                min-width: 375px;
+            }
+            
+            div.mid {
+                text-align: center;
+            }
+            
+            div.right {
+                text-align: right;
+            }
+            
+            #chanselect {
+                float: left;
+            }
+            
+            #chanselect, #dateselect {
+                float: left;
+                margin-right: 10px;
+            }
+            
+            pre {
+                white-space: pre-wrap;
+                margin: 0px;
+            }
+            
+            p {
+                margin: 1px 0px;
+                padding-left: 30px;
+                text-indent: -30px;
+            }
+            
+            br.clear {
+                clear: both;
+            }
+            
+            p#toggle, div#filters {
+                font-family: sans-serif;
+                font-size: small;
+            }
+            
+            div#filters {
+                display: none;
+            }
+            
+            div.filter-left {
+                float: left;
+                margin-right: 10px;
+            }
+            
+            select[multiple] {
+                width: 220px;
+            }
+            
+            hr {
+                height: 1px;
+                background-color: lightgray;
+                border: none;
+                align: center;
+                width: 80%;
+                margin-top: 1px;
+            }
+        </style>
+        
+        <script type="text/javascript" src="stuff/tzdata-javascript.js"></script>
+        <script type="text/javascript" src="stuff/cookies.js"></script>
+        <script type="text/javascript">
+            tzdata_javascript.settings.baseURL = "stuff/zoneinfo/";
+            
+            // First day that's NOT in the archive folder
+            // const archive = 20170101;
+            const archive = 20180204;
+            
+            // First day of logs
+            // const start = 20130201;
+            const start = 20180204;
+            
+            // First day of old logs
+            // const oldStart = 20110308;
+            const oldStart = 20180204;
+            
+            var http;
+            
+            var hideJoinsQuits = false;
+            var hideNickChanges = false;
+            var hideModeChanges = false;
+            
+            var joinsQuitsRe = /^\[(\d{2}:){2}\d{2}\] -!- (.*?) .*(has joined|has quit|has left|was kicked)/;
+            var nickChangeRe = /^\[(\d{2}:){2}\d{2}\] -!- (.*?) is now known as (.*)/;
+            var modeChangeRe = /^\[(\d{2}:){2}\d{2}\] -!- mode\/#.* (.*)/;
+            var actionRe = /^\[(\d{2}:){2}\d{2}\]  \* (.*?) /;
+            var messageRe = /^\[(\d{2}:){2}\d{2}\] <[ ~&@%+](.*?)>/;
+            
+            var allNicks = [];
+            var filteredNicks = [];
+            
+            function parseLog() {
+                if(http.readyState === 4) {
+                    var text = http.responseText;
+                    var html = "<pre>";
+                    
+                    var lines = text.split("\n");
+                    for(var i = 0; i < lines.length; i++) {
+                        var line = lines[i];
+                        
+                        // Populate allNicks and check filters
+                        var result;
+                        if((result = messageRe.exec(line)) !== null) {
+                            if(allNicks.indexOf(result[2]) < 0)
+                                allNicks.push(result[2]);
+                        } else if((result = joinsQuitsRe.exec(line)) !== null) {
+                            if(allNicks.indexOf(result[2]) < 0)
+                                allNicks.push(result[2]);
+                            
+                            if(hideJoinsQuits)
+                                continue;
+                        } else if((result = nickChangeRe.exec(line)) !== null) {
+                            if(allNicks.indexOf(result[2]) < 0)
+                                allNicks.push(result[2]);
+                            if(allNicks.indexOf(result[3]) < 0)
+                                allNicks.push(result[3]);
+                            
+                            if(hideNickChanges || filteredNicks.indexOf(result[3]) >= 0)
+                                continue;
+                        } else if((result = modeChangeRe.exec(line)) !== null) {
+                            if(allNicks.indexOf(result[2]) < 0)
+                                allNicks.push(result[2]);
+                            
+                            if(hideModeChanges)
+                                continue;
+                        } else if((result = actionRe.exec(line)) !== null) {
+                            if(allNicks.indexOf(result[2]) < 0)
+                                allNicks.push(result[2]);
+                        }
+                        
+                        if(result !== null && filteredNicks.indexOf(result[2]) >= 0)
+                            continue;
+                        
+                        // URL parsing
+                        var urls = [];
+                        var index = 0;
+                        var lastIndex = 0;
+                        var padding = 0;
+                        
+                        var re = /(https?|ftp):\/\/[^\s\[\]<>"（）\(\)]+\.[^\s\[\]<>"（）\(\)]+/g;
+                        var result = re.exec(line);
+                        while(result !== null) {
+                            var segment = line.substr(lastIndex, result.index);
+                            padding += (segment.match(/<>/g) || []).length * 3;
+                            padding += (segment.match(/&/g) || []).length * 4;
+                            
+                            urls[index] = {text: result[0].replace(/&/g, "&amp;"), pos: result.index + padding};
+                            lastIndex = result.index;
+                            padding += result[0].length + 39;
+                            result = re.exec(line);
+                            index++;
+                        }
+                        
+                        line = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                        
+                        for(var j = 0; j < urls.length; j++)
+                            line = line.substr(0, urls[j].pos) + line.substr(urls[j].pos).replace(urls[j].text, "<a href = \"http://nullrefer.com/?" + urls[j].text.replace(/&amp;/g, "&") + "\">" + urls[j].text + "</a>");
+                        
+                        html += "<p>" + line + "</p>";
+                    }
+                    
+                    html += "</pre>";
+                    
+                    document.getElementById("log").innerHTML = html;
+                    document.body.scrollTop = document.documentElement.scrollTop = 0;
+                    
+                    updateAllNicks();
+                }
+            }
+            
+            function loadLog() {
+                hideFilters();
+                allNicks = [];
+                
+                var monthDD = document.getElementById("month");
+                var month = monthDD.options[monthDD.selectedIndex].value;
+                if(month < 10)
+                    month = "0" + month;
+                var dayDD = document.getElementById("day");
+                var day = dayDD.options[dayDD.selectedIndex].value;
+                if(day < 10)
+                    day = "0" + day;
+                var yearDD = document.getElementById("year");
+                var year = yearDD.options[yearDD.selectedIndex].value;
+                
+                var chanDD = document.getElementById("chan");
+                var chan = chanDD.options[chanDD.selectedIndex].value;
+                
+                var date = new tzdata_javascript.zoneinfo("America/Toronto").localtime(new Date().valueOf());
+                var dayNum = year * 10000 + Math.round(month) * 100 + Math.round(day);
+                if(dayNum < oldStart || dayNum > date.year * 10000 + (date.month + 1) * 100 + date.day || dayNum < start && chan !== "fang-tan") {
+                    alert("Invalid date");
+                    return;
+                }
+                
+                var url = "logs/";
+                if(dayNum >= archive)
+                    url += "%23" + chan + "." + year.substr(2) + "-" + month + "-" + day + ".log";
+                else if(dayNum >= start && chan === "fang-tan")
+                    url += "archive/%23fang-tan." + year.substr(2) + "-" + month + "-" + day + ".log";
+                else if(chan === "fang-tan")
+                    url += "old/fang-tan." + year + "-" + month + "-" + day + ".log";
+                else
+                    url += "archive/%23" + chan + "." + year.substr(2) + "-" + month + "-" + day + ".log";
+                
+                http = new XMLHttpRequest();
+                http.open("GET", url);
+                http.onreadystatechange = parseLog;
+                http.send(null);
+            }
+            
+            function loadYesterday() {
+                var date = new Date();
+                var yest = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1, date.getHours(), date.getMinutes(), 0, 0);
+                var yestDate = new tzdata_javascript.zoneinfo("America/Toronto").localtime(yest.valueOf());
+                document.getElementById("year").value = yestDate.year;
+                document.getElementById("month").value = yestDate.month + 1;
+                document.getElementById("day").value = yestDate.day;
+                
+                loadLog();
+            }
+            
+            function loadToday() {
+                var date = new tzdata_javascript.zoneinfo("America/Toronto").localtime(new Date().valueOf());
+                document.getElementById("year").value = date.year;
+                document.getElementById("month").value = date.month + 1;
+                document.getElementById("day").value = date.day;
+                
+                loadLog();
+            }
+            
+            function loadPrev() {
+                var monthDD = document.getElementById("month");
+                var month = monthDD.options[monthDD.selectedIndex].value - 1;
+                var dayDD = document.getElementById("day");
+                var day = dayDD.options[dayDD.selectedIndex].value;
+                var yearDD = document.getElementById("year");
+                var year = yearDD.options[yearDD.selectedIndex].value;
+                
+                var date = new Date(year, month, day - 1, 0, 0, 0, 0);
+                yearDD.value = date.getFullYear();
+                monthDD.value = date.getMonth() + 1;
+                dayDD.value = date.getDate();
+                
+                loadLog();
+            }
+            
+            function loadNext() {
+                var monthDD = document.getElementById("month");
+                var month = monthDD.options[monthDD.selectedIndex].value - 1;
+                var dayDD = document.getElementById("day");
+                var day = Math.round(dayDD.options[dayDD.selectedIndex].value);
+                var yearDD = document.getElementById("year");
+                var year = yearDD.options[yearDD.selectedIndex].value;
+                
+                var date = new Date(year, month, day + 1, 0, 0, 0, 0);
+                yearDD.value = date.getFullYear();
+                monthDD.value = date.getMonth() + 1;
+                dayDD.value = date.getDate();
+                
+                loadLog();
+            }
+            
+            function getURLValue(VarSearch){
+                var SearchString = window.location.search.substring(1);
+                var VariableArray = SearchString.split('&');
+                for(var i = 0; i < VariableArray.length; i++){
+                    var KeyValuePair = VariableArray[i].split('=');
+                    if(KeyValuePair[0] === VarSearch)
+                        return KeyValuePair[1];
+                }
+            }
+            
+            function populateDates() {
+                var months = "", days = "", years = "";
+                var monthArray = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+                var date = new tzdata_javascript.zoneinfo("America/Toronto").localtime(new Date().valueOf());
+                
+                for(var i = 1; i <= 12; i++)
+                    months += "<option value=\"" + i + "\"" + (i === date.month + 1 ? "selected=\"selected\"" : "") +">" + monthArray[i-1] + "</option>";
+                for(var i = 1; i <= 31; i++)
+                    days += "<option value=\"" + i + "\"" + (i === date.day ? "selected=\"selected\"" : "") +">" + i + "</option>";
+                for(var i = /*2011*/2018; i <= date.year; i++)
+                    years += "<option value=\"" + i + "\"" + (i === date.year ? "selected=\"selected\"" : "") +">" + i + "</option>";
+                
+                document.getElementById("dateselect").innerHTML = "<select id = \"month\">" + months + "</select>" + "<select id = \"day\">" + days + "</select>" + "<select id = \"year\">" + years + "</select>";
+                
+                var day = getURLValue("d");
+                if(day === undefined || day < oldStart || day > date.year * 10000 + (date.month + 1) * 100 + date.day)
+                    loadLog();
+                else if(day === "yesterday")
+                    loadYesterday();
+                else {
+                    document.getElementById("year").value = Math.floor(day / 10000);
+                    document.getElementById("month").value = Math.floor(day / 100) % 100;
+                    document.getElementById("day").value = day % 100;
+                    loadLog();
+                }
+            }
+            
+            function hideFilters() {
+                document.getElementById("toggle").innerHTML = "Filtering Options &#9660;";
+                document.getElementById("filters").style.display = "none";
+            }
+            
+            function showFilters() {
+                document.getElementById("toggle").innerHTML = "Filtering Options &#9650;";
+                document.getElementById("filters").style.display = "inline";
+            }
+            
+            function updateAllNicks() {
+                allNicks.sort(function(a, b) {
+                    return a.toLowerCase().localeCompare(b.toLowerCase());
+                });
+                
+                var select = document.getElementById("allNicks");
+                while(select.firstChild)
+                    select.removeChild(select.firstChild);
+                
+                for(var i = 0; i < allNicks.length; i++) {
+                    var option = document.createElement("option");
+                    option.innerHTML = allNicks[i];
+                    option.value = allNicks[i];
+                    select.appendChild(option);
+                }
+            }
+            
+            function updateFilteredNicks() {
+                filteredNicks.sort(function(a, b) {
+                    return a.toLowerCase().localeCompare(b.toLowerCase());
+                });
+                
+                var select = document.getElementById("filteredNicks");
+                while(select.firstChild)
+                    select.removeChild(select.firstChild);
+                
+                for(var i = 0; i < filteredNicks.length; i++) {
+                    var option = document.createElement("option");
+                    option.innerHTML = filteredNicks[i];
+                    option.value = filteredNicks[i];
+                    select.appendChild(option);
+                }
+            }
+            
+            function addToFilter() {
+                var select = document.getElementById("allNicks");
+                var selected = Array.prototype.filter.apply(select.options, [function(o) {
+                    return o.selected;
+                }]);
+                
+                for(var i = 0; i < selected.length; i++) {
+                    if(filteredNicks.indexOf(selected[i].value) < 0)
+                        filteredNicks.push(selected[i].value);
+                }
+                
+                docCookies.setItem("filtered", filteredNicks.toString(), Infinity);
+                updateFilteredNicks();
+            }
+            
+            function removeFromFilter() {
+                var select = document.getElementById("filteredNicks");
+                var selected = Array.prototype.filter.apply(select.options, [function(o) {
+                    return o.selected;
+                }]);
+                
+                for(var i = 0; i < selected.length; i++) {
+                    filteredNicks.splice(filteredNicks.indexOf(selected[i].value), 1);
+                    select.removeChild(selected[i]);
+                }
+                
+                docCookies.setItem("filtered", filteredNicks.toString(), Infinity);
+            }
+            
+            function removeAll() {
+                filteredNicks = [];
+                docCookies.setItem("filtered", "", Infinity);
+                updateFilteredNicks();
+            }
+            
+            function loadFilters() {
+                if(docCookies.getItem("filtered") !== null)
+                    filteredNicks = docCookies.getItem("filtered").split(",");
+                updateFilteredNicks();
+                
+                if(docCookies.hasItem("joins"))
+                    document.getElementById("hideJoinsQuits").checked = (docCookies.getItem("joins") === "true");
+                if(docCookies.hasItem("nicks"))
+                    document.getElementById("hideNickChanges").checked = (docCookies.getItem("nicks") === "true");
+                if(docCookies.hasItem("modes"))
+                    document.getElementById("hideModeChanges").checked = (docCookies.getItem("modes") === "true");
+            }
+            
+            window.onload = function() {
+                document.getElementById("loadLog").addEventListener("click", loadLog);
+                document.getElementById("loadPrev").addEventListener("click", loadPrev);
+                document.getElementById("loadNext").addEventListener("click", loadNext);
+                document.getElementById("loadYesterday").addEventListener("click", loadYesterday);
+                document.getElementById("loadToday").addEventListener("click", loadToday);
+                
+                document.getElementById("toggle").addEventListener("click", function(){
+                    if(document.getElementById("filters").style.display === "inline")
+                        hideFilters();
+                    else
+                        showFilters();
+                });
+                
+                document.getElementById("hideJoinsQuits").addEventListener("click", function() {
+                    hideJoinsQuits = document.getElementById("hideJoinsQuits").checked;
+                    docCookies.setItem("joins", hideJoinsQuits.toString(), Infinity);
+                });
+                document.getElementById("hideNickChanges").addEventListener("click", function() {
+                    hideNickChanges = document.getElementById("hideNickChanges").checked;
+                    docCookies.setItem("nicks", hideNickChanges.toString(), Infinity);
+                });
+                document.getElementById("hideModeChanges").addEventListener("click", function() {
+                    hideModeChanges = document.getElementById("hideModeChanges").checked;
+                    docCookies.setItem("modes", hideModeChanges.toString(), Infinity);
+                });
+                
+                loadFilters();
+                hideJoinsQuits = document.getElementById("hideJoinsQuits").checked;
+                hideNickChanges = document.getElementById("hideNickChanges").checked;
+                hideModeChanges = document.getElementById("hideModeChanges").checked;
+                
+                document.getElementById("addNicks").addEventListener("click", addToFilter);
+                document.getElementById("removeNicks").addEventListener("click", removeFromFilter);
+                document.getElementById("removeAll").addEventListener("click", removeAll);
+                
+                document.getElementById("log").style.marginTop = document.getElementById("header").offsetHeight.toString() + "px";
+                
+                populateDates();
+            };
+        </script>
+    </head>
+    
+    <body>
+        <div class = "header-cont" id = "header">
+            <div class = "header left">
+                <div id = "chanselect">
+                    <select id = "chan">
+                        <option value = "fang-tan">#fang-tan</option>
+                        <!-- <option value = "muteki">#muteki</option> -->
+                    </select>
+                </div>
+                <div id = "dateselect"></div>
+                <button type = "button" id = "loadLog">Load Log</button>
+            </div>
+            
+            <div class = "header mid">
+                <button type = "button" id = "loadPrev">&#8592;</button>
+                <button type = "button" id = "loadNext">&#8594;</button>
+            </div>
+            
+            <div class = "header right">
+                <button type = "button" id = "loadYesterday">Yesterday</button>
+                <button type = "button" id = "loadToday">Today</button>
+            </div>
+            
+            <br class = "clear" />
+            
+            <p id = "toggle">Filtering Options &#9660;</p>
+            
+            <div id = "filters">
+                <hr />
+                
+                <div class = "filter-left">
+                    <p><label id = "hideJoinsQuitsLabel"><input id = "hideJoinsQuits" type = "checkbox">Hide Joins, Quits and Parts</label></p>
+                    <p><label id = "hideNickChangesLabel"><input id = "hideNickChanges" type = "checkbox">Hide Nick Changes</label></p>
+                    <p><label id = "hideModeChangesLabel"><input id = "hideModeChanges" type = "checkbox">Hide Mode Changes</label></p>
+                </div>
+                
+                <div class = "filter-left">
+                    <p><strong>All Nicks in This Log:</strong></p>
+                    <select multiple id = "allNicks" size = "5"></select>
+                    <br />
+                    <button type = "button" id = "addNicks">Add to Filtered Nicks</button>
+                </div>
+                
+                <div class = "filter-left">
+                    <p><strong>Filtered Nicks:</strong></p>
+                    <select multiple id = "filteredNicks" size = "5"></select>
+                    <br />
+                    <button type = "button" id = "removeNicks">Remove</button>
+                    <button type = "button" id = "removeAll">Remove All</button>
+                </div>
+            </div>
+        </div>
+        
+        <div id = "log"></div>
+    </body>
+    
+</html>
