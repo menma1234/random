@@ -1,0 +1,49 @@
+<html>
+    <head>
+        <script type="text/javascript" src="json.js"></script>
+        <script type="text/javascript" src="jsonpath-0.8.0.js"></script>
+        <script type="text/javascript">
+            function parse() {
+                var json = document.getElementById("json").value.parseJSON();
+                
+                var scores = document.getElementById("scores");
+                var scoresText = "<br /><br /><strong>Score Cutoffs</strong><br />";
+                scoresText += "C: " + jsonPath(json, "$..rank_info[?(@.rank==4)].rank_min") + "<br />";
+                scoresText += "B: " + jsonPath(json, "$..rank_info[?(@.rank==3)].rank_min") + "<br />";
+                scoresText += "A: " + jsonPath(json, "$..rank_info[?(@.rank==2)].rank_min") + "<br />";
+                scoresText += "S: " + jsonPath(json, "$..rank_info[?(@.rank==1)].rank_min") + "<br /><br />";
+                scores.innerHTML = scoresText;
+                
+                
+                var letters = ["I", "H", "G", "F", "E", "D", "C", "B", "A"];
+                var notesBox = document.getElementById("notes");
+                var notesText = "<strong>Note Distribution</strong><br />";
+                var wiki = "| ";
+                
+                for(var i = 9; i >= 1; i--) {
+                    var notes = jsonPath(json, "$..notes_list[?(@.position==" + i + ")]");
+                    var holds = (notes.toJSONString().match(/"effect":3/g) || []).length;
+                    var swing = (notes.toJSONString().match(/"effect":11/g) || []).length;
+                    var reg = notes.length - holds - swing
+                    notesText += letters[i-1] + ": " + (reg + holds * 1.25 + swing * 0.5) + " (" + reg + " + " + holds + " + " + swing + ")" + "<br />";
+
+                    wiki += (reg + holds * 1.25 + swing * 0.5);
+                    if(i > 1)
+                        wiki += " || ";
+                }
+                var notes = jsonPath(json, "$..notes_list[*]");
+                notesText += "Total: " + notes.length;
+                notesBox.innerHTML = notesText + "<br /><br />" + wiki;
+            }
+        </script>
+    </head>
+    
+    <body>
+        <strong>JSON:</strong><br />
+        <textarea id="json" rows="25" cols="150"></textarea><br>
+        <button type="button" onclick="parse()">Submit</button>
+        
+        <div id = "scores"></div>
+        <div id = "notes"></div>
+    </body>
+</html>
